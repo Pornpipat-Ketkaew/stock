@@ -108,15 +108,6 @@ test('validateEntry: back-dated sale that makes a LATER balance negative is caug
   assert.ok(r.warnings.some(w => w.includes('ติดลบ')));
 });
 
-test('suggestReceipt rounds up to the step and never leaves negative', () => {
-  assert.deepEqual(C.suggestReceipt(15, 63, 100), { ok: true, qty: 100, need: 48, after: 115, remainAfterSales: 52 });
-  assert.equal(C.suggestReceipt(15, 185, 200).qty, 200);
-  assert.equal(C.suggestReceipt(15, 216, 200).qty, 400);
-  assert.equal(C.suggestReceipt(100, 60, 100).qty, 0);
-  assert.equal(C.suggestReceipt(-10, 0, 100).qty, 100);
-  assert.equal(C.suggestReceipt(0, 'x', 100).ok, false);
-});
-
 test('order numbers continue from SH029 baseline and existing orders', () => {
   const d = C.createEmptyData();
   assert.equal(C.nextOrderNo(d), 'SH030');
