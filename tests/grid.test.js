@@ -87,7 +87,7 @@ test('stockAlerts groups negative / zero / low (<= level)', () => {
 
 test('searchProducts ignores spaces, dashes and case; prefix first', () => {
   const d = data();
-  assert.deepEqual(C.searchProducts(d, 's98').map(p => p.code), ['S 9809 XL', 'S 9879']);
+  assert.deepEqual(C.searchProducts(d, 's98').map(p => p.code), ['S 9879', 'S 9809 XL']);
   assert.deepEqual(C.searchProducts(d, '9952k').map(p => p.code), ['SR 9952-K']);
   assert.deepEqual(C.searchProducts(d, 'xl').map(p => p.code), ['S 9809 XL']);
   assert.equal(C.searchProducts(d, '').length, 3);
@@ -116,4 +116,34 @@ test('months and labels', () => {
   d = C.upsertEntry(d, C.rowToEntry(d, { type: 'in', date: '1-7-69', code: 'S 9879', qty: '1' }).entry);
   assert.deepEqual(C.monthsInData(d), ['2026-07', '2026-06']);
   assert.equal(C.monthLabel('2026-06'), 'มิถุนายน 2569');
+});
+
+test('codes sort by family (named, S, S XL, SR, SRG) then number, as on the 31-12-68 sheet', () => {
+  const codes = ['SR 9998', 'S 9853 NEW', 'SRG 9001', 'FXZ 360 R', 'ALPHARD-30', 'S 9809 XL', 'S 9842-KK', 'SR 9952', 'VIOS 2014', 'S 9952', 'S 9842',
+    'S 9804-2K', 'S 9842-K', 'S 9804', 'S 9853-K', 'S 9853', 'S 9815 XL', 'หัวเก๋ง HINO R', 'S 9810 XL', 'CX-5', 'SR 9952-K', 'S 9801'];
+  assert.deepEqual(codes.slice().sort(C.compareCodes), [
+    'ALPHARD-30', 'CX-5', 'VIOS 2014', 'หัวเก๋ง HINO R',
+    'FXZ 360 R',
+    'S 9801', 'S 9804', 'S 9804-2K', 'S 9842', 'S 9842-K', 'S 9842-KK', 'S 9853', 'S 9853-K', 'S 9853 NEW', 'S 9952',
+    'S 9809 XL', 'S 9810 XL', 'S 9815 XL',
+    'SR 9952', 'SR 9952-K', 'SR 9998',
+    'SRG 9001'
+  ]);
+  assert.equal(C.codeGroup('S 9809 XL'), 'S XL');
+  assert.equal(C.codeGroup('sr9952-k'), 'SR');
+  assert.equal(C.codeGroup('MIRAGE'), '');
+});
+
+test('groupSummary: families with subtotals that add up to the grand total', () => {
+  const d = C.createEmptyData();
+  const add = (id, code, cost, qty) => {
+    d.products.push({ id, code, cost });
+    d.entries.push({ id: 'e' + id, seq: d.entries.length + 1, date: '2025-12-31', productId: id, type: 'open', qty, po: '', invoice: '', note: '', orderId: '' });
+  };
+  add('a', 'MIRAGE', 550, 4); add('b', 'S 9801', 250, 2); add('c', 'S 9804', 250, 12); add('d', 'S 9809 XL', 300, 10); add('e', 'SR 9952', 250, 1);
+  const sum = C.yearSummary(d, 2568);
+  const g = C.groupSummary(sum);
+  assert.deepEqual(g.map(x => [x.group, x.rows.length, x.totalQty, x.totalValue]), [['', 1, 4, 2200], ['S', 2, 14, 3500], ['S XL', 1, 10, 3000], ['SR', 1, 1, 250]]);
+  assert.equal(g.reduce((s, x) => s + x.totalValue, 0), sum.totalValue);
+  assert.equal(g.reduce((s, x) => s + x.totalQty, 0), sum.totalQty);
 });

@@ -1,7 +1,7 @@
 {
   "name": "stock",
   "productName": "stock",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "description": "โปรแกรมสต็อกโช้คอัพและใบสั่งผลิต",
   "main": "src/main/main.js",
   "author": "stock",

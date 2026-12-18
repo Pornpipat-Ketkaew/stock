@@ -261,11 +261,11 @@
     const al = C.stockAlerts(D, D.settings.lowStockLevel);
     const attention = al.negative.length + al.zero.length + al.low.length;
     let h = pageHead('หน้าแรก', C.formatDateLong(C.todayIso()));
-    h += '<div class="quick"><button class="btn big sale" data-act="quick-sale">' + ICON.plus + ' บันทึกขาย</button>' +
-      '<button class="btn big recv" data-act="quick-recv">' + ICON.plus + ' บันทึกรับเข้า</button>' +
+    h += '<div class="quick"><button class="btn big recv" data-act="quick-recv">' + ICON.plus + ' บันทึกรับ</button>' +
+      '<button class="btn big sale" data-act="quick-sale">' + ICON.plus + ' บันทึกจ่าย</button>' +
       '<button class="btn big" data-act="quick-order">' + ICON.plus + ' ใบสั่งผลิตใหม่</button></div>';
     if (!D.products.length) {
-      h += '<div class="card empty"><h2>เริ่มต้นใช้งาน</h2><p>ยังไม่มีเบอร์โช้คอัพในระบบ เพิ่มเบอร์พร้อมยอดยกมาก่อน แล้วค่อยบันทึกขาย/รับเข้าในสมุดสต็อก</p>' +
+      h += '<div class="card empty"><h2>เริ่มต้นใช้งาน</h2><p>ยังไม่มีเบอร์โช้คอัพในระบบ เพิ่มเบอร์พร้อมยอดยกมาก่อน แล้วค่อยบันทึกรับ/จ่ายในสมุดสต็อก</p>' +
         '<button class="btn primary" data-act="goto-products">ไปเพิ่มเบอร์โช้คอัพ</button></div>';
       return h;
     }
@@ -291,7 +291,7 @@
     else {
       h += '<table class="grid"><tbody>' + recent.map(e => {
         const p = productById(e.productId);
-        const t = e.type === 'out' ? '<span class="tag sale">ขาย</span>' : e.type === 'in' ? '<span class="tag recv">รับเข้า</span>' : '<span class="tag">ยกมา</span>';
+        const t = e.type === 'out' ? '<span class="tag sale">จ่าย</span>' : e.type === 'in' ? '<span class="tag recv">รับ</span>' : '<span class="tag">ยกมา</span>';
         return '<tr><td>' + C.formatDate(e.date) + '</td><td>' + t + '</td><td>' + esc(p ? p.code : '') + '</td><td class="n">' + C.fmtNum(e.qty) + '</td></tr>';
       }).join('') + '</tbody></table>';
     }
@@ -305,21 +305,20 @@
   const COLS = [
     { k: 'date', label: 'วันที่' },
     { k: 'code', label: 'เบอร์โช้คอัพ' },
-    { k: 'po', label: 'เลขที่ใบสั่งผลิต' },
-    { k: 'invoice', label: 'เลขที่ใบกำกับภาษี' },
-    { k: 'out', label: 'ขาย/ตัว', n: true },
-    { k: 'in', label: 'รับเข้า/ตัว', n: true },
+    { k: 'doc', label: 'เลขที่เอกสาร' },
+    { k: 'in', label: 'รับ/ตัว', n: true },
+    { k: 'out', label: 'จ่าย/ตัว', n: true },
     { k: 'bal', label: 'คงเหลือ', n: true }
   ];
   const G = UI.lg;
   let gridRows = [];
   let busy = false;
 
-  const fieldOf = k => (k === 'out' || k === 'in' ? 'qty' : k);
+  /** Grid column -> entry field. The document column holds the PO no. on รับ rows and the tax invoice no. on จ่าย rows. */
+  const fieldOf = (k, row) => (k === 'out' || k === 'in' ? 'qty' : k === 'doc' ? (row && row.type === 'out' ? 'invoice' : 'po') : k);
   function canEdit(row, k) {
     if (k === 'date' || k === 'code') return true;
-    if (k === 'po') return row.type === 'in';
-    if (k === 'invoice') return row.type === 'out';
+    if (k === 'doc') return row.type === 'in' || row.type === 'out';
     if (k === 'out') return row.type === 'out';
     if (k === 'in') return row.type === 'in' || row.type === 'open';
     return false;
@@ -327,10 +326,9 @@
   const editableCols = row => COLS.map(c => canEdit(row, c.k));
   function naMessage(row, k) {
     if (k === 'bal') return 'ยอดคงเหลือคำนวณให้อัตโนมัติ';
-    if (k === 'po') return row.type === 'out' ? 'แถวขายไม่มีเลขที่ใบสั่งผลิต (ใช้กับแถวรับเข้า)' : 'แถวยอดยกมาไม่มีเลขที่เอกสาร';
-    if (k === 'invoice') return 'ใบกำกับภาษีใช้กับแถวขายเท่านั้น';
-    if (k === 'out') return 'แถวนี้เป็นรับเข้า ถ้าจะบันทึกขาย กดปุ่ม "+ ขาย"';
-    if (k === 'in') return 'แถวนี้เป็นขาย ถ้าจะบันทึกรับเข้า กดปุ่ม "+ รับเข้า"';
+    if (k === 'doc') return 'แถวยอดยกมาไม่มีเลขที่เอกสาร';
+    if (k === 'out') return 'แถวนี้เป็นรับ ถ้าจะบันทึกจ่าย กดปุ่ม "+ จ่าย"';
+    if (k === 'in') return 'แถวนี้เป็นจ่าย ถ้าจะบันทึกรับ กดปุ่ม "+ รับ"';
     return '';
   }
 
@@ -370,6 +368,7 @@
 
   function cellRaw(row, k) {
     if (k === 'out' || k === 'in') return row.qty || '';
+    if (k === 'doc') return (row.type === 'out' ? row.invoice : row.po) || '';
     return row[k] || '';
   }
 
@@ -377,8 +376,13 @@
     const f = flags || {};
     if (k === 'date') return row.date ? esc(row.date) : '<span class="placeholder">วันที่</span>';
     if (k === 'code') return row.code ? esc(row.code) : '<span class="placeholder">พิมพ์เบอร์…</span>';
-    if (k === 'po') return row.type === 'open' ? '<span class="open-label">ยอดยกมา</span>' : esc(row.po);
-    if (k === 'invoice') return esc(row.invoice) + (f.dupInvoice ? ' <span class="tag warn" title="เลขที่ใบกำกับภาษีซ้ำกับแถวอื่นของเบอร์เดียวกัน">ซ้ำ?</span>' : '');
+    if (k === 'doc') {
+      if (row.type === 'open') return '<span class="open-label">ยอดยกมา</span>';
+      const v = row.type === 'out' ? row.invoice : row.po;
+      const lbl = row.type === 'out' ? 'ใบกำกับ' : 'ใบสั่งผลิต';
+      if (!v) return row.draft ? '<span class="placeholder">' + (row.type === 'out' ? 'เลขที่ใบกำกับภาษี' : 'เลขที่ใบสั่งผลิต') + '</span>' : '';
+      return '<span class="doc-kind">' + lbl + '</span>' + esc(v) + (f.dupInvoice ? ' <span class="tag warn" title="เลขที่ใบกำกับภาษีซ้ำกับแถวอื่นของเบอร์เดียวกัน">ซ้ำ?</span>' : '');
+    }
     if (k === 'out') return row.type === 'out' ? (row.qty ? C.fmtNum(+row.qty) : '<span class="placeholder">จำนวน</span>') : '';
     if (k === 'in') return row.type !== 'out' ? (row.qty ? C.fmtNum(+row.qty) : '<span class="placeholder">จำนวน</span>') : '';
     if (k === 'bal') return bal === undefined ? '' : C.fmtNum(bal);
@@ -390,7 +394,7 @@
     const flags = C.entryFlags(D);
     if (!gridRows.length) {
       return '<tr class="empty-row"><td colspan="' + (COLS.length + 2) + '">' + (D.entries.length ? 'ไม่มีรายการตามตัวกรองนี้' :
-        'ยังไม่มีรายการ — กดปุ่ม <b>+ ขาย</b> หรือ <b>+ รับเข้า</b> ด้านบนเพื่อเริ่มบันทึก') + '</td></tr>';
+        'ยังไม่มีรายการ — กดปุ่ม <b>+ รับ</b> หรือ <b>+ จ่าย</b> ด้านบนเพื่อเริ่มบันทึก') + '</td></tr>';
     }
     return gridRows.map((row, r) => {
       const b = row.id ? bal.get(row.id) : undefined;
@@ -433,8 +437,8 @@
       '<button class="btn" data-act="excel-ledger">' + ICON.excel + ' เปิดใน Excel</button>' +
       '<button class="btn" data-act="print">' + ICON.print + ' พิมพ์</button></div></div>';
     h += '<div class="toolbar">';
-    h += '<button class="btn sale" data-act="add-out" ' + (products.length ? '' : 'disabled') + '>' + ICON.plus + ' ขาย</button>';
-    h += '<button class="btn recv" data-act="add-in" ' + (products.length ? '' : 'disabled') + '>' + ICON.plus + ' รับเข้า</button>';
+    h += '<button class="btn recv" data-act="add-in" title="กรอก: วันที่ เบอร์ เลขที่ใบสั่งผลิต จำนวนรับ" ' + (products.length ? '' : 'disabled') + '>' + ICON.plus + ' รับ</button>';
+    h += '<button class="btn sale" data-act="add-out" title="กรอก: วันที่ เบอร์ เลขที่ใบกำกับภาษี จำนวนจ่าย" ' + (products.length ? '' : 'disabled') + '>' + ICON.plus + ' จ่าย</button>';
     h += '<button class="btn ghost" data-act="add-open" ' + (products.length ? '' : 'disabled') + '>' + ICON.plus + ' ยอดยกมา</button>';
     h += '<span class="sep"></span>';
     h += '<label class="field"><span>เบอร์</span><select data-filter="product"><option value="">ทุกเบอร์</option>' +
@@ -455,7 +459,7 @@
     }
     h += printHead('สมุดสต็อก', filterLabel());
     h += '<div class="sheet-wrap" id="sheetWrap"><table class="sheet" id="sheet" role="grid" tabindex="0" aria-label="สมุดสต็อก ใช้ลูกศรเลื่อน Enter เพื่อแก้ไข">' +
-      '<colgroup><col style="width:56px"><col style="width:12%"><col style="width:17%"><col style="width:14%"><col style="width:15%"><col style="width:10%"><col style="width:10%"><col style="width:10%"><col style="width:56px"></colgroup>' +
+      '<colgroup><col style="width:56px"><col style="width:13%"><col style="width:20%"><col style="width:25%"><col style="width:12%"><col style="width:12%"><col style="width:12%"><col style="width:56px"></colgroup>' +
       '<thead><tr><th class="rn">#</th>' + COLS.map(c => '<th' + (c.n ? ' class="n"' : '') + '>' + c.label + '</th>').join('') + '<th class="del noprint"></th></tr></thead>' +
       '<tbody id="sheetBody">' + gridBodyHtml() + '</tbody></table></div>';
     h += '<div class="statusbar noprint"><div class="msg" id="gridMsg" role="status" aria-live="polite"></div><div class="bal-info" id="balInfo"></div></div>';
@@ -649,7 +653,7 @@
       const row = gridRows[rowIndex(G.edit.key)];
       if (!row) { G.edit = null; return true; }
       const c = G.edit.c;
-      const ok = await applyCell(row, fieldOf(COLS[c].k), value);
+      const ok = await applyCell(row, fieldOf(COLS[c].k, row), value);
       if (!ok) { const i = $('#cellEditor'); if (i) i.focus(); return false; }
       const wasFresh = row.fresh;
       const type = row.type;
@@ -717,7 +721,7 @@
     if (!row) return;
     if (row.draft) { dropDraft(key); return; }
     const e = D.entries.find(x => x.id === row.id);
-    const desc = C.formatDate(e.date) + ' · ' + row.code + ' · ' + (e.type === 'out' ? 'ขาย ' : e.type === 'in' ? 'รับเข้า ' : 'ยอดยกมา ') + C.fmtNum(e.qty) + ' ตัว' +
+    const desc = C.formatDate(e.date) + ' · ' + row.code + ' · ' + (e.type === 'out' ? 'จ่าย ' : e.type === 'in' ? 'รับ ' : 'ยอดยกมา ') + C.fmtNum(e.qty) + ' ตัว' +
       (e.po ? ' · ' + e.po : '') + (e.invoice ? ' · ใบกำกับ ' + e.invoice : '');
     if (!(await confirmBox('ลบแถวนี้?', '<p><b>' + esc(desc) + '</b></p><p class="hint">ลบแล้วกด Ctrl+Z เพื่อเอากลับคืนได้</p>', 'ลบแถว', true))) return;
     const i = rowIndex(key);
@@ -736,8 +740,8 @@
     if (!row) return;
     const k = COLS[G.active.c].k;
     if (!canEdit(row, k)) return;
-    if (k === 'po' || k === 'invoice' || row.draft) {
-      await applyCell(row, fieldOf(k), '');
+    if (k === 'doc' || row.draft) {
+      await applyCell(row, fieldOf(k, row), '');
       refreshGrid();
     } else updateStatus('ช่องนี้ต้องมีข้อมูล กด Enter เพื่อแก้ไข');
   }
@@ -1175,37 +1179,45 @@
   /* =====================================================================
    * SUMMARY (combined page for all products)
    * ===================================================================== */
+  function groupLabel(g) {
+    return g ? 'กลุ่ม ' + g : 'รุ่นรถ / อื่น ๆ';
+  }
+
   function renderSummary() {
     const s = UI.summary;
     const asOf = s.mode === 'year' ? C.yearEndIso(s.year) : C.todayIso();
     const sum = C.stockSummary(D, asOf);
     const years = C.yearsInData(D);
-    const fromIso = s.mode === 'year' ? (s.year - C.BE_OFFSET) + '-01-01' : null;
-    const rows = s.hideZero ? sum.rows.filter(r => r.qty !== 0) : sum.rows;
-    let h = '<div class="page-head"><h1>สรุปรายปี</h1><span class="sub">หน้ารวมทุกเบอร์ สำหรับพิมพ์หรือส่งบัญชี</span></div>';
+    const groups = C.groupSummary(sum);
+    let h = '<div class="page-head"><h1>สรุปรายปี</h1><span class="sub">ทุกเบอร์ เรียงตามกลุ่ม (S, SR, SRG…) แล้วตามเลข พร้อมรวมยอด</span></div>';
     h += '<div class="toolbar"><label class="field"><span>แสดง</span><select data-sum="mode"><option value="year"' + (s.mode === 'year' ? ' selected' : '') + '>คงเหลือ ณ 31 ธันวาคม ของปี</option>' +
       '<option value="today"' + (s.mode === 'today' ? ' selected' : '') + '>คงเหลือ ณ วันนี้</option></select></label>';
     if (s.mode === 'year') h += '<label class="field"><span>ปี พ.ศ.</span><select data-sum="year">' + years.map(y => '<option' + (y === s.year ? ' selected' : '') + '>' + y + '</option>').join('') + '</select></label>';
     h += '<label class="field"><input type="checkbox" data-sum="hideZero"' + (s.hideZero ? ' checked' : '') + '> <span>ซ่อนเบอร์ที่เหลือ 0</span></label>';
     h += '<span class="spacer"></span><button class="btn" data-act="excel-ledger">' + ICON.excel + ' เปิดใน Excel</button><button class="btn primary" data-act="print">' + ICON.print + ' พิมพ์หน้านี้</button></div>';
-    const title = 'สินค้าคงเหลือ ณ วันที่ ' + C.formatDateLong(asOf);
-    h += printHead('รายงานสินค้าคงเหลือ', title);
-    h += '<div class="card noprint" style="display:flex;gap:30px;flex-wrap:wrap"><div><div class="hint">' + esc(title) + '</div><div style="font-size:1.5rem;font-weight:700">' +
-      C.fmtNum(sum.totalQty) + ' ตัว</div></div><div><div class="hint">มูลค่ารวม</div><div style="font-size:1.5rem;font-weight:700">' + C.fmtMoney(sum.totalValue) + ' บาท</div></div>' +
-      '<div><div class="hint">จำนวนเบอร์</div><div style="font-size:1.5rem;font-weight:700">' + sum.rows.length + '</div></div></div>';
-    h += '<div class="table-wrap"><table class="grid"><thead><tr><th class="c">ลำดับ</th><th>เบอร์โช้คอัพ</th>' +
-      (fromIso ? '<th class="n">รับเข้าในปี</th><th class="n">ขายในปี</th>' : '') +
-      '<th class="n">จำนวนคงเหลือ (ตัว)</th><th class="n">ราคาทุน/ตัว (บาท)</th><th class="n">มูลค่า (บาท)</th></tr></thead><tbody>';
-    rows.forEach((r, i) => {
-      const mv = fromIso ? C.movement(D.entries, r.productId, fromIso, asOf) : null;
-      h += '<tr><td class="c">' + (i + 1) + '</td><td>' + esc(r.code) + '</td>' +
-        (mv ? '<td class="n">' + C.fmtNum(mv.in) + '</td><td class="n">' + C.fmtNum(mv.out) + '</td>' : '') +
-        '<td class="n' + (r.qty < 0 ? ' neg' : '') + '">' + C.fmtNum(r.qty) + '</td><td class="n">' + C.fmtMoney(r.cost) + '</td><td class="n">' + C.fmtMoney(r.value) + '</td></tr>';
-    });
-    if (!rows.length) h += '<tr><td colspan="7" class="empty">ไม่มีข้อมูล</td></tr>';
-    h += '</tbody><tfoot><tr><td></td><td>รวม</td>' + (fromIso ? '<td></td><td></td>' : '') + '<td class="n">' + C.fmtNum(sum.totalQty) + '</td><td></td><td class="n">' + C.fmtMoney(sum.totalValue) + '</td></tr></tfoot></table></div>';
+    const title = 'สต็อกสินค้า' + D.company.name + ' ณ วันที่ ' + C.formatDateLong(asOf);
+    h += '<div class="print-only print-head"><h1>' + esc(title) + '</h1><div>เลขประจำตัวผู้เสียภาษีอากร ' + esc(D.company.taxId) + '</div></div>';
+    h += '<div class="kpis noprint"><div class="kpi"><div class="label">คงเหลือรวม ณ ' + esc(C.formatDate(asOf)) + '</div><div class="value">' + C.fmtNum(sum.totalQty) + ' ตัว</div></div>' +
+      '<div class="kpi"><div class="label">มูลค่ารวม</div><div class="value">' + C.fmtMoney(sum.totalValue) + ' บาท</div></div>' +
+      '<div class="kpi"><div class="label">จำนวนเบอร์</div><div class="value">' + sum.rows.length + '</div></div></div>';
+    h += '<div class="table-wrap"><table class="grid summary"><colgroup><col style="width:72px"><col><col style="width:18%"><col style="width:18%"><col style="width:20%"></colgroup>' +
+      '<thead><tr><th class="c">ลำดับ</th><th>รหัสสินค้า</th><th class="n">จำนวนคงเหลือ</th><th class="n">ราคาทุน/ตัว</th><th class="n">มูลค่า (บาท)</th></tr></thead><tbody>';
+    let no = 0;
+    for (const g of groups) {
+      const rows = s.hideZero ? g.rows.filter(r => r.qty !== 0) : g.rows;
+      if (!rows.length) continue;
+      h += '<tr class="grp-head"><td colspan="5">' + esc(groupLabel(g.group)) + ' <span class="hint">(' + g.rows.length + ' เบอร์)</span></td></tr>';
+      for (const r of rows) {
+        h += '<tr><td class="c">' + (++no) + '</td><td>' + esc(r.code) + '</td><td class="n' + (r.qty < 0 ? ' neg' : '') + '">' + C.fmtNum(r.qty) +
+          '</td><td class="n">' + C.fmtNum(r.cost) + '</td><td class="n">' + C.fmtMoney(r.value) + '</td></tr>';
+      }
+      if (groups.length > 1) h += '<tr class="grp-total"><td></td><td>รวม' + esc(groupLabel(g.group)) + '</td><td class="n">' + C.fmtNum(g.totalQty) + '</td><td></td><td class="n">' + C.fmtMoney(g.totalValue) + '</td></tr>';
+    }
+    if (!sum.rows.length) h += '<tr><td colspan="5" class="empty">ไม่มีข้อมูล</td></tr>';
+    h += '</tbody><tfoot><tr><td></td><td>รวมทั้งหมด</td><td class="n">' + C.fmtNum(sum.totalQty) + '</td><td></td><td class="n">' + C.fmtMoney(sum.totalValue) + '</td></tr></tfoot></table></div>';
     return h;
   }
+
 
   /* =====================================================================
    * SETTINGS

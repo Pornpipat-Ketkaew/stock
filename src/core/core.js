@@ -206,8 +206,54 @@
     return { errors, code: c, cost: m };
   }
 
+  /**
+   * Split a shock code into its family and number so codes of one family stay together:
+   * "S 9804-2K" -> {group:'S', num:9804, rest:'2K'}; "S 9809 XL" -> group 'S XL';
+   * "SR 9952-K" -> group 'SR'. Codes that are not 1-3 letters + 3+ digits (car models such as
+   * "VIOS 2014", "หัวเก๋ง HINO R") belong to the name group, shown first.
+   */
+  function codeParts(code) {
+    const c = normalizeCode(code);
+    const m = /^([A-Z]{1,3})\s*-?\s*(\d{3,})(.*)$/.exec(c); // e.g. S, SR, SRG + 3+ digits
+    if (!m) return { named: true, group: '', num: 0, rest: c };
+    const rest = m[3].replace(/^[\s\/-]+/, '');
+    const xl = /(^|[\s\/-])XL($|[\s\/-])/.test(rest);
+    return { named: false, group: m[1] + (xl ? ' XL' : ''), prefix: m[1], xl, num: parseInt(m[2], 10), rest: xl ? rest.replace(/(^|[\s\/-])XL($|[\s\/-])/, ' ').trim() : rest };
+  }
+
+  /** Group label used by summaries: 'S', 'S XL', 'SR', ... or '' for named items. */
+  function codeGroup(code) {
+    return codeParts(code).group;
+  }
+
+  /** Dictionary-then-number order: named items, then S, S XL, SR, SRG...; inside a family by number. */
+  function compareCodes(a, b) {
+    const x = codeParts(a), y = codeParts(b);
+    if (x.named !== y.named) return x.named ? -1 : 1;
+    if (x.named) return x.rest.localeCompare(y.rest, 'en', { numeric: true });
+    if (x.prefix !== y.prefix) return x.prefix < y.prefix ? -1 : 1;
+    if (x.xl !== y.xl) return x.xl ? 1 : -1;
+    if (x.num !== y.num) return x.num - y.num;
+    if (!x.rest !== !y.rest) return x.rest ? 1 : -1;
+    return x.rest.localeCompare(y.rest, 'en', { numeric: true });
+  }
+
   function sortedProducts(data) {
-    return data.products.slice().sort((a, b) => a.code.localeCompare(b.code, 'th', { numeric: true }));
+    return data.products.slice().sort((a, b) => compareCodes(a.code, b.code));
+  }
+
+  /** stockSummary rows split into families, each with its own subtotal. */
+  function groupSummary(sum) {
+    const groups = [];
+    for (const r of sum.rows) {
+      const g = codeGroup(r.code);
+      let cur = groups[groups.length - 1];
+      if (!cur || cur.group !== g) { cur = { group: g, rows: [], totalQty: 0, totalValue: 0 }; groups.push(cur); }
+      cur.rows.push(r);
+      cur.totalQty += r.qty;
+      cur.totalValue = Math.round((cur.totalValue + r.value) * 100) / 100;
+    }
+    return groups;
   }
 
   /* ---------- ledger ---------- */
@@ -627,7 +673,7 @@
     uid, normalizeCode, toInt, toMoney, fmtNum, fmtMoney,
     parseDate, formatDate, formatDateLong, beYearOf, todayIso, yearEndIso,
     createEmptyData, migrate,
-    findProductByCode, validateProduct, sortedProducts,
+    findProductByCode, validateProduct, sortedProducts, codeParts, codeGroup, compareCodes, groupSummary,
     compareEntries, sortEntries, computeBalances, balanceAsOf, findNegatives, validateEntry,
     stockSummary, yearSummary, movement, yearsInData,
     orderNumberValue, formatOrderNo, nextOrderNo, emptyOrder, validateOrder, orderTotal, postOrderToLedger,

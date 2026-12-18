@@ -59,32 +59,60 @@ function ledgerRow(e, code, bal) {
 }
 
 function addSummarySheet(wb, data, beYear, used) {
+  // Layout follows the company's 31-Dec stock sheet: one table per code family
+  // (named models, S, S XL, SR, ...), then a grand total.
   const sum = C.yearSummary(data, beYear);
+  const groups = C.groupSummary(sum);
   const ws = wb.addWorksheet(safeSheetName('คงเหลือ 31-12-' + beYear, used));
-  titleBlock(ws, data, 'สินค้าคงเหลือ ณ วันที่ ' + C.formatDateLong(sum.asOf), 5);
-  const h = ws.addRow(['ลำดับ', 'เบอร์โช้คอัพ', 'จำนวนคงเหลือ (ตัว)', 'ราคาทุน/ตัว (บาท)', 'มูลค่า (บาท)']);
-  styleHeaderRow(h);
-  const first = h.number + 1;
-  sum.rows.forEach((r, i) => {
-    const row = ws.addRow([i + 1, r.code, r.qty, r.cost, null]);
-    row.getCell(5).value = { formula: 'C' + row.number + '*D' + row.number, result: r.value };
-    boxRow(row, 5);
-    if (r.qty < 0) row.getCell(3).font = { name: FONT, color: { argb: 'FFC00000' }, bold: true };
-  });
-  const last = ws.lastRow.number;
-  const t = ws.addRow(['', 'รวม', null, null, null]);
-  if (sum.rows.length) {
-    t.getCell(3).value = { formula: 'SUM(C' + first + ':C' + last + ')', result: sum.totalQty };
-    t.getCell(5).value = { formula: 'SUM(E' + first + ':E' + last + ')', result: sum.totalValue };
+  ws.columns = [{ width: 26 }, { width: 18 }, { width: 16 }, { width: 18 }];
+  ws.mergeCells('A1:D1');
+  ws.getCell('A1').value = 'สต็อกสินค้า' + data.company.name + ' ณ วันที่ ' + C.formatDateLong(sum.asOf);
+  ws.getCell('A1').font = { name: FONT, bold: true, size: 13 };
+  ws.getCell('A1').alignment = { horizontal: 'center' };
+  ws.mergeCells('A2:D2');
+  ws.getCell('A2').value = 'เลขประจำตัวผู้เสียภาษีอากร ' + data.company.taxId;
+  ws.getCell('A2').font = { name: FONT, size: 10 };
+  ws.getCell('A2').alignment = { horizontal: 'center' };
+  const subtotalCells = { qty: [], value: [] };
+  for (const g of groups) {
+    ws.addRow([]);
+    if (groups.length > 1) {
+      const gl = ws.addRow([g.group ? 'กลุ่ม ' + g.group : 'รุ่นรถ / อื่น ๆ']);
+      gl.getCell(1).font = { name: FONT, bold: true, color: { argb: 'FF1F4E79' } };
+    }
+    styleHeaderRow(ws.addRow(['รหัสสินค้า', 'จำนวนคงเหลือ', 'ราคาทุน/ตัว', 'มูลค่า (บาท)']));
+    const first = ws.lastRow.number + 1;
+    for (const r of g.rows) {
+      const row = ws.addRow([r.code, r.qty, r.cost, null]);
+      row.getCell(4).value = { formula: 'B' + row.number + '*C' + row.number, result: r.value };
+      boxRow(row, 4);
+      row.font = { name: FONT, size: 11 };
+      if (r.qty < 0) row.getCell(2).font = { name: FONT, color: { argb: 'FFC00000' }, bold: true };
+    }
+    const last = ws.lastRow.number;
+    const t = ws.addRow([groups.length > 1 ? 'รวม' + (g.group ? 'กลุ่ม ' + g.group : 'รุ่นรถ / อื่น ๆ') : 'รวม', null, null, null]);
+    t.getCell(2).value = { formula: 'SUM(B' + first + ':B' + last + ')', result: g.totalQty };
+    t.getCell(4).value = { formula: 'SUM(D' + first + ':D' + last + ')', result: g.totalValue };
+    t.font = { name: FONT, bold: true };
+    boxRow(t, 4);
+    subtotalCells.qty.push('B' + t.number);
+    subtotalCells.value.push('D' + t.number);
   }
-  t.font = { name: FONT, bold: true };
-  boxRow(t, 5);
-  ws.columns = [{ width: 8 }, { width: 24 }, { width: 18 }, { width: 18 }, { width: 18 }];
-  ws.getColumn(3).numFmt = '#,##0';
+  ws.addRow([]);
+  const gt = ws.addRow(['รวมทั้งหมด', null, null, null]);
+  if (groups.length) {
+    gt.getCell(2).value = { formula: subtotalCells.qty.join('+'), result: sum.totalQty };
+    gt.getCell(4).value = { formula: subtotalCells.value.join('+'), result: sum.totalValue };
+  } else {
+    gt.getCell(2).value = 0;
+    gt.getCell(4).value = 0;
+  }
+  gt.font = { name: FONT, bold: true, size: 12 };
+  gt.eachCell({ includeEmpty: true }, c => { c.fill = HEAD_FILL; c.border = { top: thin, bottom: { style: 'double' }, left: thin, right: thin }; });
+  ws.getColumn(2).numFmt = '#,##0';
+  ws.getColumn(3).numFmt = '#,##0.00';
   ws.getColumn(4).numFmt = '#,##0.00';
-  ws.getColumn(5).numFmt = '#,##0.00';
   pageSetup(ws, false);
-  ws.views = [{ state: 'frozen', ySplit: h.number }];
 }
 
 /** opts: {beYear} */

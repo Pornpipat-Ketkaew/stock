@@ -34,7 +34,7 @@ const val = c => (c.value && c.value.formula ? c.value.result : c.value);
 test('ledger workbook: sorted ledger, year summary with formulas, sheet per product', async () => {
   const wb = await roundTrip(X.buildLedgerWorkbook(data(), { beYear: 2569 }));
   const names = wb.worksheets.map(w => w.name);
-  assert.deepEqual(names, ['สมุดสต็อก', 'คงเหลือ 31-12-2569', 'S 9809-XL', 'S 9879']);
+  assert.deepEqual(names, ['สมุดสต็อก', 'คงเหลือ 31-12-2569', 'S 9879', 'S 9809-XL']);
 
   const led = wb.getWorksheet('สมุดสต็อก');
   const rows = [];
@@ -45,12 +45,17 @@ test('ledger workbook: sorted ledger, year summary with formulas, sheet per prod
   ]);
 
   const sum = wb.getWorksheet('คงเหลือ 31-12-2569');
+  assert.match(sum.getCell('A1').value, /^สต็อกสินค้า.* ณ วันที่ 31 ธันวาคม 2569$/);
   let total = null;
-  sum.eachRow(r => { if (r.getCell(2).value === 'รวม') total = r; });
-  assert.ok(total, 'has total row');
-  assert.equal(val(total.getCell(3)), 187);
-  assert.equal(val(total.getCell(5)), 191 * 250 - 4 * 300);
-  assert.match(total.getCell(5).value.formula, /^SUM\(E\d+:E\d+\)$/);
+  const codes = [];
+  sum.eachRow(r => {
+    if (r.getCell(1).value === 'รวมทั้งหมด') total = r;
+    if (/^S /.test(r.getCell(1).value || '')) codes.push(r.getCell(1).value);
+  });
+  assert.deepEqual(codes, ['S 9879', 'S 9809/XL']); // XL family after plain S
+  assert.ok(total, 'has grand total row');
+  assert.equal(val(total.getCell(2)), 187);
+  assert.equal(val(total.getCell(4)), 191 * 250 - 4 * 300);
 });
 
 test('order workbook matches the paper form: title, header fields, 22 numbered rows', async () => {
@@ -75,4 +80,29 @@ test('order workbook matches the paper form: title, header fields, 22 numbered r
   assert.equal(ws.getCell('A28').value, 22);
   assert.equal(ws.getCell('A29').value, null);
   assert.equal(ws.pageSetup.paperSize, 9);
+});
+
+test('year summary sheet: one table per family with subtotals, grand total = sum of subtotals', async () => {
+  const d = C.createEmptyData();
+  const add = (id, code, cost, qty) => {
+    d.products.push({ id, code, cost });
+    d.entries.push({ id: 'e' + id, seq: d.entries.length + 1, date: '2025-12-31', productId: id, type: 'open', qty, po: '', invoice: '', note: '', orderId: '' });
+  };
+  add('a', 'VIOS 2014', 550, 8); add('b', 'S 9804', 250, 12); add('c', 'S 9801', 250, 2); add('d', 'S 9809 XL', 300, 10); add('e', 'SR 9952', 250, 1);
+  const wb = await roundTrip(X.buildLedgerWorkbook(C.migrate(d), { beYear: 2568 }));
+  const ws = wb.getWorksheet('คงเหลือ 31-12-2568');
+  const firstCol = [];
+  ws.eachRow(r => firstCol.push(r.getCell(1).value));
+  const body = firstCol.filter(v => v && !/^สต็อกสินค้า|^เลขประจำตัว/.test(v));
+  assert.deepEqual(body, [
+    'รุ่นรถ / อื่น ๆ', 'รหัสสินค้า', 'VIOS 2014', 'รวมรุ่นรถ / อื่น ๆ',
+    'กลุ่ม S', 'รหัสสินค้า', 'S 9801', 'S 9804', 'รวมกลุ่ม S',
+    'กลุ่ม S XL', 'รหัสสินค้า', 'S 9809 XL', 'รวมกลุ่ม S XL',
+    'กลุ่ม SR', 'รหัสสินค้า', 'SR 9952', 'รวมกลุ่ม SR',
+    'รวมทั้งหมด'
+  ]);
+  let gt;
+  ws.eachRow(r => { if (r.getCell(1).value === 'รวมทั้งหมด') gt = r; });
+  assert.equal(val(gt.getCell(2)), 33);
+  assert.equal(val(gt.getCell(4)), 8 * 550 + 14 * 250 + 10 * 300 + 250);
 });
