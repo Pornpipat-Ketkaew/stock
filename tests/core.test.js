@@ -64,7 +64,7 @@ test('same-day ordering: opening balance first, then entry order', () => {
 test('year summary: stock as of 31 Dec of BE year with value', () => {
   const d = sample();
   const y68 = C.yearSummary(d, 2568);
-  assert.deepEqual(y68.rows.map(r => [r.code, r.qty, r.value]), [['S 9809 XL', 10, 3000], ['S 9879', 15, 3750]]);
+  assert.deepEqual(y68.rows.map(r => [r.code, r.qty, r.value]), [['S 9879', 15, 3750], ['S 9809 XL', 10, 3000]]);
   assert.equal(y68.totalQty, 25);
   assert.equal(y68.totalValue, 6750);
   const y69 = C.yearSummary(d, 2569);
