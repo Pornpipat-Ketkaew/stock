@@ -1,0 +1,33 @@
+{
+  "name": "stock",
+  "productName": "stock",
+  "version": "1.0.0",
+  "description": "โปรแกรมสต็อกโช้คอัพและใบสั่งผลิต",
+  "main": "src/main/main.js",
+  "author": "stock",
+  "license": "UNLICENSED",
+  "private": true,
+  "scripts": {
+    "start": "electron .",
+    "test": "node --test tests/*.test.js",
+    "dist": "electron-builder --win nsis --publish never"
+  },
+  "build": {
+    "appId": "com.kitrungruang.stock",
+    "productName": "stock",
+    "files": ["src/**/*", "package.json"],
+    "directories": { "output": "dist", "buildResources": "build" },
+    "win": { "target": "nsis", "icon": "build/icon.ico", "artifactName": "stock-Setup-${version}.${ext}" },
+    "nsis": {
+      "oneClick": true,
+      "perMachine": false,
+      "createDesktopShortcut": "always",
+      "createStartMenuShortcut": true,
+      "shortcutName": "stock",
+      "runAfterFinish": true,
+      "deleteAppDataOnUninstall": false
+    }
+  },
+  "dependencies": { "exceljs": "^4.4.0" },
+  "devDependencies": { "electron": "^45.8.2", "electron-builder": "^26.0.12" }
+}
