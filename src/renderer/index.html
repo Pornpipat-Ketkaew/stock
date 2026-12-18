@@ -2,34 +2,38 @@
 <html lang="th">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>stock</title>
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
-<header class="top noprint">
+<aside class="side noprint" aria-label="เมนูหลัก">
   <div class="brand">
-    <img src="icon.png" alt="" width="36" height="36">
+    <img src="icon.png" alt="" width="40" height="40">
     <div>
       <div class="brand-title">สต็อกโช้คอัพ</div>
       <div class="brand-sub" id="brandCompany"></div>
     </div>
   </div>
-  <nav class="tabs" role="tablist" aria-label="เมนูหลัก">
-    <button role="tab" data-tab="ledger">สมุดสต็อก</button>
-    <button role="tab" data-tab="products">เบอร์โช้คอัพ</button>
-    <button role="tab" data-tab="orders">ใบสั่งผลิต</button>
-    <button role="tab" data-tab="summary">คงเหลือ / สรุปปี</button>
-    <button role="tab" data-tab="settings">ตั้งค่า / สำรองข้อมูล</button>
+  <nav class="nav" id="nav">
+    <button data-tab="home"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 11.5 12 4l9 7.5M5.5 9.5V20h5v-6h3v6h5V9.5"/></svg><span>หน้าแรก</span></button>
+    <button data-tab="ledger"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h16v16H4zM4 9h16M4 14h16M10 4v16"/></svg><span>สมุดสต็อก</span></button>
+    <button data-tab="orders"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h9l4 4v14H6zM14 3v5h5M9 12h7M9 16h7"/></svg><span>ใบสั่งผลิต</span></button>
+    <button data-tab="products"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7l9-4 9 4-9 4zM3 7v10l9 4 9-4V7M12 11v10"/></svg><span>เบอร์โช้คอัพ</span></button>
+    <button data-tab="summary"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg><span>สรุปรายปี</span></button>
+    <button data-tab="settings"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M2 12h3M19 12h3M4.9 19.1 7 17M17 7l2.1-2.1"/></svg><span>ตั้งค่า</span></button>
   </nav>
   <div id="saveState" class="save-state" role="status" aria-live="polite"></div>
-</header>
+</aside>
 
-<div id="fatal" class="fatal noprint" role="alert" hidden></div>
+<div class="main-wrap">
+  <div id="fatal" class="fatal noprint" role="alert" hidden></div>
+  <main id="view" tabindex="-1"></main>
+</div>
 
-<main id="view" tabindex="-1"></main>
-
+<datalist id="productCodes"></datalist>
+<div id="combo" class="combo noprint" role="listbox" aria-label="เลือกเบอร์โช้คอัพ" hidden></div>
 <div id="toasts" class="toasts noprint" aria-live="polite"></div>
 
 <dialog id="dlg" class="dlg">
@@ -39,8 +43,6 @@
     <div class="dlg-buttons" id="dlgButtons"></div>
   </form>
 </dialog>
-
-<datalist id="productCodes"></datalist>
 
 <script src="../core/core.js"></script>
 <script src="app.js"></script>

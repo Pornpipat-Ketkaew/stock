@@ -7,7 +7,7 @@
  * {
  *   schema: 1,
  *   company: { name, taxId },
- *   settings: { roundStep, lastOrderBaseline },
+ *   settings: { lowStockLevel, lastOrderBaseline },
  *   products: [{ id, code, cost }],
  *   entries:  [{ id, seq, date:'YYYY-MM-DD', productId, type:'open'|'in'|'out',
  *                qty, po, invoice, note, orderId }],
@@ -125,7 +125,7 @@
     return {
       schema: SCHEMA,
       company: { name: DEFAULT_COMPANY, taxId: DEFAULT_TAX_ID },
-      settings: { roundStep: 100, lastOrderBaseline: 29 },
+      settings: { lowStockLevel: 10, lastOrderBaseline: 29 },
       products: [],
       entries: [],
       orders: [],
@@ -143,8 +143,8 @@
       d.company.taxId = String(raw.company.taxId ?? d.company.taxId);
     }
     if (raw.settings && typeof raw.settings === 'object') {
-      const st = toInt(raw.settings.roundStep);
-      if (st > 0) d.settings.roundStep = st;
+      const low = toInt(raw.settings.lowStockLevel);
+      if (low >= 0) d.settings.lowStockLevel = low;
       const lb = toInt(raw.settings.lastOrderBaseline);
       if (lb >= 0) d.settings.lastOrderBaseline = lb;
     }
@@ -338,20 +338,6 @@
     return { errors, warnings, entry };
   }
 
-  /**
-   * Shortcut: user knows the planned sales; suggest a receipt quantity rounded up
-   * to `step` so the balance never goes negative. e.g. balance 15, sales 63, step 100 -> 100.
-   */
-  function suggestReceipt(balance, plannedSales, step) {
-    const s = toInt(plannedSales);
-    const st = toInt(step) > 0 ? toInt(step) : 100;
-    const b = Number(balance) || 0;
-    if (!(s >= 0)) return { ok: false, error: 'ยอดขายต้องเป็นจำนวนเต็ม' };
-    const need = s - b;
-    const qty = need <= 0 ? 0 : Math.ceil(need / st) * st;
-    return { ok: true, qty, need: Math.max(0, need), after: b + qty, remainAfterSales: b + qty - s };
-  }
-
   /* ---------- summaries ---------- */
   /** Stock as of a date (inclusive) for every product: rows sorted by code + totals. */
   function stockSummary(data, asOfIso) {
@@ -479,15 +465,174 @@
     return d;
   }
 
+  /* ---------- spreadsheet-style ledger helpers ---------- */
+
+  /**
+   * Parse a date typed in a grid cell. Besides "5-1-69" it accepts shortcuts
+   * "5" (day only) and "5-6" (day-month); the missing parts come from baseIso.
+   */
+  function parseDateLoose(input, baseIso) {
+    const s = String(input == null ? '' : input).trim();
+    const base = partsOf(baseIso) || partsOf(todayIso());
+    let m = /^(\d{1,2})$/.exec(s);
+    if (m) {
+      const iso = isoFromParts(base.y, base.m, +m[1]);
+      return iso ? { ok: true, iso } : { ok: false, error: 'ไม่มีวันที่ ' + s + ' ในเดือนนี้' };
+    }
+    m = /^(\d{1,2})\s*[-/.]\s*(\d{1,2})$/.exec(s);
+    if (m) {
+      if (+m[2] < 1 || +m[2] > 12) return { ok: false, error: 'เดือนต้องอยู่ระหว่าง 1-12' };
+      const iso = isoFromParts(base.y, +m[2], +m[1]);
+      return iso ? { ok: true, iso } : { ok: false, error: 'ไม่มีวันที่ ' + s + ' ในปฏิทิน' };
+    }
+    return parseDate(s);
+  }
+
+  /**
+   * Grid row (text typed by the user) -> entry.
+   * row: {id, seq, orderId, note, type:'open'|'in'|'out', date, code, po, invoice, qty}
+   * Returns {ok, entry, errors:{date|code|qty|type: message}, unknownCode}
+   */
+  function rowToEntry(data, row, opts) {
+    const errors = {};
+    const pd = parseDateLoose(row.date, opts && opts.baseIso);
+    if (!pd.ok) errors.date = pd.error;
+    const code = normalizeCode(row.code);
+    let product = null;
+    let unknownCode = '';
+    if (!code) errors.code = 'กรุณาใส่เบอร์โช้คอัพ';
+    else {
+      product = findProductByCode(data, code);
+      if (!product) { unknownCode = code; errors.code = 'ยังไม่มีเบอร์ ' + code + ' ในระบบ'; }
+    }
+    const qS = String(row.qty == null ? '' : row.qty).trim();
+    const qty = toInt(qS);
+    if (row.type === 'open') {
+      if (!(qty >= 0)) errors.qty = 'ยอดยกมาต้องเป็นจำนวนเต็มตั้งแต่ 0 ขึ้นไป';
+    } else if (qS === '') errors.qty = 'กรุณาใส่จำนวน';
+    else if (!(qty > 0)) errors.qty = 'จำนวนต้องเป็นจำนวนเต็มมากกว่า 0';
+    else if (qty > 1000000) errors.qty = 'จำนวนมากผิดปกติ กรุณาตรวจสอบ';
+    if (!['open', 'in', 'out'].includes(row.type)) errors.type = 'ชนิดรายการไม่ถูกต้อง';
+    const ok = Object.keys(errors).length === 0;
+    return {
+      ok, errors, unknownCode,
+      entry: ok ? {
+        id: row.id || uid(), seq: row.seq || 0, date: pd.iso, productId: product.id, type: row.type, qty,
+        po: row.type === 'out' ? '' : String(row.po || '').trim(),
+        invoice: row.type === 'out' ? String(row.invoice || '').trim() : '',
+        note: String(row.note || ''), orderId: row.orderId || ''
+      } : null
+    };
+  }
+
+  /** Insert a new entry (gets the next seq) or replace an existing one by id. Returns new data. */
+  function upsertEntry(data, entry) {
+    const d = Object.assign({}, data);
+    const old = data.entries.find(e => e.id === entry.id);
+    if (old) {
+      d.entries = data.entries.map(e => (e.id === entry.id ? Object.assign({}, entry, { seq: old.seq }) : e));
+    } else {
+      d.entries = data.entries.concat([Object.assign({}, entry, { seq: data.nextSeq })]);
+      d.nextSeq = data.nextSeq + 1;
+    }
+    return d;
+  }
+
+  function removeEntry(data, id) {
+    return Object.assign({}, data, { entries: data.entries.filter(e => e.id !== id) });
+  }
+
+  /** Non-blocking warnings per entry id: Map id -> {neg, dupInvoice, future} (only ids with a flag). */
+  function entryFlags(data, today) {
+    const t = today || todayIso();
+    const bal = computeBalances(data.entries);
+    const count = {};
+    const key = e => e.productId + '|' + e.invoice.trim().toUpperCase();
+    for (const e of data.entries) if (e.type === 'out' && e.invoice.trim()) count[key(e)] = (count[key(e)] || 0) + 1;
+    const flags = new Map();
+    for (const e of data.entries) {
+      const f = {};
+      if (bal.get(e.id) < 0) f.neg = true;
+      if (e.date > t) f.future = true;
+      if (e.type === 'out' && e.invoice.trim() && count[key(e)] > 1) f.dupInvoice = true;
+      if (Object.keys(f).length) flags.set(e.id, f);
+    }
+    return flags;
+  }
+
+  /** Products that need attention now: negative, zero, or at/below `level`. */
+  function stockAlerts(data, level) {
+    const lv = toInt(level) >= 0 ? toInt(level) : 10;
+    const out = { negative: [], zero: [], low: [] };
+    for (const p of sortedProducts(data)) {
+      const qty = balanceAsOf(data.entries, p.id);
+      const row = { productId: p.id, code: p.code, qty };
+      if (qty < 0) out.negative.push(row);
+      else if (qty === 0) out.zero.push(row);
+      else if (qty <= lv) out.low.push(row);
+    }
+    out.low.sort((a, b) => a.qty - b.qty);
+    return out;
+  }
+
+  /** Product codes matching what was typed (ignores spaces/case); prefix matches first. */
+  function searchProducts(data, text, limit) {
+    const strip = s => normalizeCode(s).replace(/[\s-]/g, '');
+    const q = strip(text);
+    const list = sortedProducts(data);
+    if (!q) return list.slice(0, limit || 8);
+    const pre = [], mid = [];
+    for (const p of list) {
+      const c = strip(p.code);
+      if (c.startsWith(q)) pre.push(p);
+      else if (c.includes(q)) mid.push(p);
+    }
+    return pre.concat(mid).slice(0, limit || 8);
+  }
+
+  /** Months that have entries, newest first, as 'YYYY-MM'. */
+  function monthsInData(data) {
+    const set = new Set(data.entries.map(e => e.date.slice(0, 7)));
+    return Array.from(set).sort().reverse();
+  }
+
+  function monthLabel(ym) {
+    const m = /^(\d{4})-(\d{2})$/.exec(ym || '');
+    return m ? THAI_MONTHS[+m[2] - 1] + ' ' + (+m[1] + BE_OFFSET) : '';
+  }
+
+  /** Index of the next editable column from `from` in direction dir (+1/-1), or -1. */
+  function nextEditable(editable, from, dir) {
+    for (let c = from + dir; c >= 0 && c < editable.length; c += dir) if (editable[c]) return c;
+    return -1;
+  }
+
+  /** Undo/redo stack of data snapshots. */
+  function createHistory(limit) {
+    const L = limit || 100;
+    const undo = [];
+    const redo = [];
+    return {
+      push(snapshot) { undo.push(snapshot); if (undo.length > L) undo.shift(); redo.length = 0; },
+      undo(current) { if (!undo.length) return null; redo.push(current); return undo.pop(); },
+      redo(current) { if (!redo.length) return null; undo.push(current); return redo.pop(); },
+      get canUndo() { return undo.length > 0; },
+      get canRedo() { return redo.length > 0; },
+      clear() { undo.length = 0; redo.length = 0; }
+    };
+  }
+
   const api = {
     SCHEMA, ORDER_ROWS, THAI_MONTHS, DEFAULT_COMPANY, DEFAULT_TAX_ID, BE_OFFSET,
     uid, normalizeCode, toInt, toMoney, fmtNum, fmtMoney,
     parseDate, formatDate, formatDateLong, beYearOf, todayIso, yearEndIso,
     createEmptyData, migrate,
     findProductByCode, validateProduct, sortedProducts,
-    compareEntries, sortEntries, computeBalances, balanceAsOf, findNegatives, validateEntry, suggestReceipt,
+    compareEntries, sortEntries, computeBalances, balanceAsOf, findNegatives, validateEntry,
     stockSummary, yearSummary, movement, yearsInData,
-    orderNumberValue, formatOrderNo, nextOrderNo, emptyOrder, validateOrder, orderTotal, postOrderToLedger
+    orderNumberValue, formatOrderNo, nextOrderNo, emptyOrder, validateOrder, orderTotal, postOrderToLedger,
+    parseDateLoose, rowToEntry, upsertEntry, removeEntry, entryFlags, stockAlerts, searchProducts,
+    monthsInData, monthLabel, nextEditable, createHistory
   };
 
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
