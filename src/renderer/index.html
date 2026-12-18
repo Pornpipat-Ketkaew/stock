@@ -1,0 +1,48 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>stock</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="top noprint">
+  <div class="brand">
+    <img src="icon.png" alt="" width="36" height="36">
+    <div>
+      <div class="brand-title">สต็อกโช้คอัพ</div>
+      <div class="brand-sub" id="brandCompany"></div>
+    </div>
+  </div>
+  <nav class="tabs" role="tablist" aria-label="เมนูหลัก">
+    <button role="tab" data-tab="ledger">สมุดสต็อก</button>
+    <button role="tab" data-tab="products">เบอร์โช้คอัพ</button>
+    <button role="tab" data-tab="orders">ใบสั่งผลิต</button>
+    <button role="tab" data-tab="summary">คงเหลือ / สรุปปี</button>
+    <button role="tab" data-tab="settings">ตั้งค่า / สำรองข้อมูล</button>
+  </nav>
+  <div id="saveState" class="save-state" role="status" aria-live="polite"></div>
+</header>
+
+<div id="fatal" class="fatal noprint" role="alert" hidden></div>
+
+<main id="view" tabindex="-1"></main>
+
+<div id="toasts" class="toasts noprint" aria-live="polite"></div>
+
+<dialog id="dlg" class="dlg">
+  <form method="dialog" id="dlgForm">
+    <h2 id="dlgTitle"></h2>
+    <div id="dlgBody"></div>
+    <div class="dlg-buttons" id="dlgButtons"></div>
+  </form>
+</dialog>
+
+<datalist id="productCodes"></datalist>
+
+<script src="../core/core.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
